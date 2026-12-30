@@ -8,6 +8,8 @@ from repo_evidence.corpus.snapshots import language_for_path, snapshot
 @pytest.mark.parametrize("path, expected", [
     ("src/A.java", "java"), ("app/main.py", "python"), ("pom.xml", "config"), ("requirements-dev.txt", "config"),
     ("README.md", "document"), ("target/A.java", None), ("notes.txt", None), ("web/app.min.js", None),
+    ("src/main/java/com/acme/build/TokenService.java", "java"), ("app/target/classes/a.yml", None),
+    ("src/test/java/ATest.java", None), ("web/src/a.spec.ts", None), ("tests/a.py", None), ("app/latest/a.py", "python"),
 ])
 def test_files_are_classified(path, expected):
     assert language_for_path(path) == expected

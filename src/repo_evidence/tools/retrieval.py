@@ -23,16 +23,20 @@ def _top(found, scores, limit):
     return ranked[:limit]
 
 
+def _places(found):
+    return tuple(Citation(*chunk[:3]) for chunk in found)
+
+
 def _by_score(ranked, threshold):
     kept = [chunk for chunk, score in ranked if score >= threshold]
-    return Answer(bool(kept), tuple(Citation(*chunk[:3]) for chunk in kept), ranked[0][1] if ranked else None)
+    return Answer(bool(kept), _places(kept), score=ranked[0][1] if ranked else None, retrieved=_places(c for c, _ in ranked))
 
 
 class Bm25:
     def __init__(self, threshold, top_k=5):
         self.threshold, self.top_k = threshold, top_k
 
-    def __call__(self, operation, files):
+    def __call__(self, operation, files, run=0):
         found = _all_chunks(files)
         scores = bm25_scores(_query(operation), [chunk.text() for chunk in found])
         return _by_score(_top(found, scores, self.top_k), self.threshold)
@@ -60,22 +64,25 @@ class Embedding:
         scores = [fsum(a * b for a, b in zip(query, vector, strict=True)) for vector in vectors]
         return _top(found, scores, self.top_k)
 
-    def __call__(self, operation, files):
+    def __call__(self, operation, files, run=0):
         return _by_score(self.retrieve(operation, files), self.threshold)
 
 
 class RetrievalLlm:
     """The model sees only the excerpts that the embedding search returns."""
 
-    def __init__(self, model, search, complete=ollama_complete):
-        self.model, self.search, self.complete = model, search, complete
+    def __init__(self, model, search, prompt="neutral", temperature=0.0, complete=ollama_complete):
+        self.model, self.search, self.prompt = model, search, prompt
+        self.temperature, self.complete = temperature, complete
 
-    def __call__(self, operation, files):
+    def __call__(self, operation, files, run=0):
         ranked = self.search.retrieve(operation, files)
-        reply = self.complete(self.model, build_prompt(OPERATIONS[operation].statement,
-                                                       [chunk.text() for chunk, _ in ranked]))
-        try:
-            confirmed = parse_answer(reply, len(ranked))
-        except ValueError as failure:
-            return Answer(None, error=str(failure))
-        return Answer(bool(confirmed), tuple(Citation(*ranked[i][0][:3]) for i in confirmed))
+        prompt = build_prompt(OPERATIONS[operation].statement, [chunk.text() for chunk, _ in ranked], self.prompt)
+        for attempt in range(3):
+            # A new seed, or the same unreadable reply would come back.
+            reply = self.complete(self.model, prompt, run + 1000 * attempt, self.temperature)
+            decision, cited, problem = parse_answer(reply, len(ranked))
+            if decision:
+                break
+        return Answer({"yes": True, None: None}.get(decision, False), _places(ranked[i][0] for i in cited),
+                      decision == "insufficient", None, problem, _places(chunk for chunk, _ in ranked), reply)

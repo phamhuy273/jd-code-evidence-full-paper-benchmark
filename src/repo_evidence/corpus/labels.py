@@ -82,6 +82,9 @@ def compare(first, second):
         "questions": len(identifiers),
         "agreement": sum(a == b for a, b in zip(one, two)) / len(identifiers),
         "kappa": cohen_kappa(one, two),
+        # Kappa can be near zero when almost every label is the same, so agreement is shown per label too.
+        "agreement_by_label": {label: 2 * sum(a == b == label for a, b in zip(one, two)) / total for label in LABELS
+                               if (total := one.count(label) + two.count(label))},
         "label_disagreements": [{"id": i, "first": first.labels[i], "second": second.labels[i],
                                  "first_note": first.notes[i], "second_note": second.notes[i]}
                                 for i in identifiers if first.labels[i] != second.labels[i]],

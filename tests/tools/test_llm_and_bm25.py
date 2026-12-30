@@ -15,24 +15,23 @@ def test_bm25_handles_no_documents():
     assert bm25_scores("x", []) == []
 
 
-def test_prompt_numbers_excerpts_and_names_the_opposite_only_when_asked():
-    plain = build_prompt("issues signed JWT tokens", ["code one", "code two"])
-    assert "[1]" in plain and "[2]" in plain and "verifies" not in plain
-    assert "verifies JWT tokens" in build_prompt("issues signed JWT tokens", ["code"], opposite="verifies JWT tokens")
+def test_only_the_strict_prompt_warns_about_cues():
+    neutral, strict = (build_prompt("issues signed JWT tokens", ["one", "two"], name) for name in ("neutral", "strict"))
+    assert "[1]" in neutral and "[2]" in neutral
+    assert "not enough" not in neutral and "dependencies" not in neutral and "names, comments" in strict
 
 
-@pytest.mark.parametrize("text, expected", [
-    ('{"implemented": true, "excerpts": [2]}', [1]),
-    ('```json\n{"implemented": true, "excerpts": [1, 3]}\n```', [0, 2]),
-    ('{"implemented": false, "excerpts": []}', []),
+@pytest.mark.parametrize("text, decision, cited, has_problem", [
+    ('{"answer": "yes", "excerpts": [2]}', "yes", [1], False),
+    ('```json\n{"answer": "yes", "excerpts": [1, 3]}\n```', "yes", [0, 2], False),
+    ('{"answer": "no", "excerpts": []}', "no", [], False),
+    ('{"answer": "insufficient", "excerpts": []}', "insufficient", [], False),
+    ('{"answer": "yes", "excerpts": []}', "yes", [], True),
+    ('{"answer": "yes", "excerpts": [9]}', "yes", [], True),
+    ('{"answer": "yes"}', "yes", [], True),
+    ("yes", None, [], True),
+    ('{"answer": true, "excerpts": [1]}', None, [], True),
 ])
-def test_answers_are_parsed(text, expected):
-    assert parse_answer(text, 3) == expected
-
-
-@pytest.mark.parametrize("text", ["yes", '{"implemented": true, "excerpts": [9]}', '{"implemented": true, "excerpts": []}',
-                                  '{"implemented": "true", "excerpts": [1]}', '{"implemented": false, "excerpts": [1]}',
-                                  '{"implemented": true, "excerpts": [true]}'])
-def test_invalid_answers_are_errors_not_rejections(text):
-    with pytest.raises(ValueError):
-        parse_answer(text, 3)
+def test_the_decision_is_kept_apart_from_the_citations(text, decision, cited, has_problem):
+    found = parse_answer(text, 3)
+    assert found[:2] == (decision, cited) and bool(found[2]) == has_problem

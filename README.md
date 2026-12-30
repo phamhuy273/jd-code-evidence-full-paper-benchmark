@@ -19,14 +19,16 @@ python -m pytest -q
 | 2. Chọn kho | Bốc mẫu rồi khóa danh sách, cần cột `repository` và `commit` | `data/02-selected/` |
 | 3. Tải kho | `python -m repo_evidence.corpus.checkout data/02-selected/dev.csv` | `data/03-raw/` |
 | 4. Gán nhãn | Hai người chấm độc lập, sau đó so hai phiếu bằng `python -m repo_evidence.corpus.labels PHIEU_1 PHIEU_2` | `data/04-labels/` |
-| 5. Tạo phiên bản | Chưa có mã | `data/05-patches/`, `data/06-variants/` |
+| 5. Tạo phiên bản | `python -m repo_evidence.variants.build CA.json --manifest data/07-manifests/CA.json`, theo [mô tả một ca](data/README.md#một-ca) | `data/05-patches/`, `data/06-variants/` |
 | 6. Lập manifest | Theo [định dạng dữ liệu](data/README.md) | `data/07-manifests/` |
 | 7. Chạy công cụ | Xem lệnh bên dưới | `results/dev/`, `results/main/` |
 | 8. Phân tích | Hàm trong `repo_evidence.analysis` | `results/analysis/` |
 
 ```console
-python -m repo_evidence data/07-manifests/dev.json --tool embedding --tool llm:TEN_MODEL --repeat 3 --output results/dev/run-001.jsonl
+python -m repo_evidence data/07-manifests/dev.json --tool embedding --tool llm:TEN_MODEL --repeat 3 --temperature 0.7 --output results/dev/run-001.jsonl
 ```
+
+`--prompt neutral` hỏi bình thường. `--prompt strict` nhắc thêm rằng tên và import chưa phải bằng chứng. Nhiệt độ 0 thường cho các lần chạy gần giống nhau.
 
 Các đoạn mã được chia lại trong mỗi lần chạy. Vector được lưu trong `data/08-cache/`, nên đoạn không đổi giữa các phiên bản chỉ phải tính một lần.
 
@@ -36,6 +38,7 @@ Các đoạn mã được chia lại trong mỗi lần chạy. Vector được l
 | --- | --- |
 | `operations/` | Sáu thao tác và bộ tìm vị trí của chúng trong Java, Python |
 | `corpus/` | Thu thập, tải kho, đọc commit, đọc phiếu nhãn, kiểm tra manifest |
+| `variants/` | Gỡ thao tác, che dấu hiệu, tạo bản đối chứng |
 | `tools/` | Các công cụ được đo: BM25, vector, LLM đọc đoạn tìm được |
 | `analysis/` | Kết quả theo kho, khoảng tin cậy, kiểm định, Kappa |
 
@@ -43,7 +46,6 @@ Các đoạn mã được chia lại trong mỗi lần chạy. Vector được l
 
 ## Chưa có
 
-- Mã tạo phiên bản sửa của kho. Vị trí dự kiến là `src/repo_evidence/variants/`.
 - Agent tự đọc cả kho. Vị trí dự kiến là `src/repo_evidence/tools/agent.py`.
 
 Xem thêm [cách nhận diện sáu thao tác](docs/operations.md) và [nguồn mã](docs/provenance.md).

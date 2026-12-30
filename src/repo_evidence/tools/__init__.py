@@ -10,7 +10,10 @@ class Citation(NamedTuple):
 
 
 class Answer(NamedTuple):
-    present: bool | None  # None when the tool failed to give a valid answer.
+    present: bool | None  # None only when no decision can be read.
     citations: tuple = ()
+    abstained: bool = False  # "Not enough evidence": not a claim, but reported apart from a no.
     score: float | None = None
-    error: str | None = None
+    error: str | None = None  # Kept beside a readable decision too, such as a yes with impossible citations.
+    retrieved: tuple = ()  # What the decision was based on, to separate search misses from reading mistakes.
+    raw: str | None = None

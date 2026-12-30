@@ -17,9 +17,27 @@ NAMES = {"pom.xml": "config", "pipfile": "config", "setup.cfg": "config", "packa
 CODE = frozenset({"java", "kotlin", "python", "javascript", "typescript"})
 
 
+_TEST = re.compile(r"(?:^|/)(?:tests?|__tests__|testing|e2e|cypress)/|(?:^|/)src/(?:it|integrationTest|testFixtures)/|"
+                   r"(?:^|/)(?:test_[^/]*|[^/]*_test|conftest)\.py$|[^/]*(?:Test|Tests|IT)\.(?:java|kt)$|"
+                   r"\.(?:test|spec)\.[jt]sx?$")
+
+
+def is_test(path):
+    """Test code is outside the question, which is about what the application does."""
+    return bool(_TEST.search(path))
+
+
+def is_generated(path):
+    """Build folders are skipped, but a Java package below src may be called build or target."""
+    folders = [part.lower() for part in PurePosixPath(path).parts[:-1]]
+    if "src" in folders:
+        folders = folders[:folders.index("src")]
+    return bool(SKIP.intersection(folders))
+
+
 def language_for_path(path):
     entry = PurePosixPath(path)
-    if SKIP.intersection(part.lower() for part in entry.parts[:-1]):
+    if is_generated(path) or is_test(path):
         return None
     name = entry.name.lower()
     if name.endswith((".min.js", ".min.jsx")):

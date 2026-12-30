@@ -5,9 +5,10 @@ import sys
 import pytest
 
 from repo_evidence.__main__ import main
-from repo_evidence.analysis.outcomes import outcomes
+from repo_evidence.analysis.outcomes import error_rates, outcomes
 from repo_evidence.corpus.manifest import load_manifest
-from repo_evidence.runner import records
+from repo_evidence.runner import coverage, line_overlap, records
+from repo_evidence.tools import Citation
 from repo_evidence.tools.retrieval import Bm25, Embedding, RetrievalLlm
 
 
@@ -59,11 +60,11 @@ def flat(texts):
 def test_versions_of_one_repository_are_compared(study):
     manifest, root = study
 
-    def complete(model, prompt):
+    def complete(model, prompt, run, temperature):
         lines = [i for i, part in enumerate(prompt.split("// File: ")[1:], 1) if "signWith" in part]
-        return json.dumps({"implemented": bool(lines), "excerpts": lines})
+        return json.dumps({"answer": "yes" if lines else "no", "excerpts": lines})
 
-    tools = {"embedding": Embedding(encode=flat), "llm": RetrievalLlm("stub", Embedding(encode=flat), complete)}
+    tools = {"embedding": Embedding(encode=flat), "llm": RetrievalLlm("stub", Embedding(encode=flat), complete=complete)}
     rows = list(records(load_manifest(manifest), root, tools))
     assert outcomes(rows, "embedding", "edited") == {"K1": {"jwt_sign": 1}}
     assert outcomes(rows, "embedding", "edited", "correct") == {"K1": {"jwt_sign": 0}}
@@ -76,10 +77,11 @@ def test_versions_of_one_repository_are_compared(study):
 
 def test_invalid_model_reply_is_an_error_not_a_no(study):
     manifest, root = study
-    tool = RetrievalLlm("stub", Embedding(encode=flat), lambda model, prompt: "no idea")
+    tool = RetrievalLlm("stub", Embedding(encode=flat), complete=lambda *_: "no idea")
     rows = list(records(load_manifest(manifest), root, {"llm": tool}, repeat=2))
     assert [row["run"] for row in rows] == [0, 1, 0, 1]
-    assert all(row["answer"] is None and row["error"] for row in rows)
+    assert all(row["answer"] is None and row["error"] and row["raw"] == "no idea" for row in rows)
+    assert error_rates(rows, "llm") == {"original": 1.0, "edited": 1.0}
     assert outcomes(rows, "llm", "edited", "correct") == {"K1": {"jwt_sign": 0}}
 
 
@@ -120,3 +122,46 @@ def test_evidence_must_point_at_code(study):
     data["snapshots"][0]["questions"][0]["evidence"][0]["end_line"] = 99
     with pytest.raises(ValueError):
         list(records(data, root, {}))
+
+
+def test_unsupported_yes_counts_as_a_claim(study):
+    manifest, root = study
+    tool = RetrievalLlm("stub", Embedding(encode=flat), complete=lambda *_: '{"answer": "yes", "excerpts": []}')
+    rows = list(records(load_manifest(manifest), root, {"llm": tool}))
+    assert outcomes(rows, "llm", "edited") == {"K1": {"jwt_sign": 1}}
+    assert outcomes(rows, "llm", "original", "cited") == {"K1": {"jwt_sign": 0}}
+    assert rows[0]["retrieval_coverage"] == 1 and rows[0]["citation_coverage"] == 0
+
+
+def test_runs_are_averaged(study):
+    manifest, root = study
+    tool = RetrievalLlm("stub", Embedding(encode=flat),
+                        complete=lambda model, prompt, run, t: json.dumps({"answer": "yes" if run == 0 else "no", "excerpts": []}))
+    rows = list(records(load_manifest(manifest), root, {"llm": tool}, repeat=2))
+    assert outcomes(rows, "llm", "edited") == {"K1": {"jwt_sign": 0.5}}
+
+
+def test_long_evidence_may_span_several_citations():
+    place = [{"path": "a", "start_line": 31, "end_line": 90}]
+    assert coverage(place, [Citation("a", 1, 50)]) == pytest.approx(1 / 3)
+    assert coverage(place, [Citation("a", 1, 50), Citation("a", 41, 90)]) == 1
+    assert coverage(place, [Citation("b", 1, 90)]) == coverage([], [Citation("a", 1, 9)]) == 0
+
+
+def test_unreadable_replies_are_asked_again_and_abstaining_is_not_a_claim(study):
+    manifest, root = study
+    replies = []
+
+    def complete(model, prompt, run, temperature):
+        replies.append(run)
+        return "hm" if len(replies) < 3 else '{"answer": "insufficient", "excerpts": []}'
+
+    rows = list(records(load_manifest(manifest), root, {"llm": RetrievalLlm("stub", Embedding(encode=flat), complete=complete)}))
+    assert replies == [0, 1000, 2000, 0]
+    assert all(row["answer"] is False and row["abstained"] and row["error"] is None for row in rows)
+
+
+def test_citations_are_scored_by_line():
+    place = [{"path": "a", "start_line": 1, "end_line": 4}]
+    assert line_overlap(place, [Citation("a", 3, 10)]) == (0.25, 0.5)
+    assert line_overlap(place, []) == (None, 0) and line_overlap([], [Citation("a", 1, 2)]) == (0, None)

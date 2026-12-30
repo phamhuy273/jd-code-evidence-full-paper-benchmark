@@ -7,6 +7,7 @@ from pathlib import Path
 from .corpus.manifest import load_manifest
 from .runner import records
 from .tools.embedding import check_embedding_fingerprint, embedding_fingerprint
+from .tools.llm import PROMPTS
 from .tools.retrieval import Bm25, Embedding, RetrievalLlm
 from .tools.vector_cache import VectorCache
 
@@ -19,9 +20,11 @@ def main():
     parser.add_argument("--checkout-root", type=Path, default=Path("data"))
     parser.add_argument("--cache", type=Path, default=Path("data/08-cache/vectors.sqlite"))
     parser.add_argument("--bm25-threshold", type=float, help="required for bm25; choose it on development data")
-    parser.add_argument("--cosine-threshold", type=float, default=0.35)
+    parser.add_argument("--cosine-threshold", type=float, default=0.35, help="choose it on development data")
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--prompt", choices=PROMPTS, default="neutral")
+    parser.add_argument("--temperature", type=float, default=0.0, help="repeated runs differ only above zero")
     parser.add_argument("--code-only", action="store_true", help="hide documentation and configuration files")
     args = parser.parse_args()
     if args.top_k < 1 or args.repeat < 1:
@@ -38,7 +41,7 @@ def main():
         elif name == "embedding":
             tools[name] = search
         elif kind == "llm" and model:
-            tools[name] = RetrievalLlm(model, search)
+            tools[name] = RetrievalLlm(model, search, args.prompt, args.temperature)
         else:
             parser.error(f"unknown tool: {name}")
 
