@@ -4,9 +4,9 @@ from math import fsum, hypot, isfinite
 
 from . import Answer, Citation
 from .bm25 import bm25_scores
-from .chunking import chunks
+from .chunking import Chunk, chunks
 from .embedding import embed
-from .llm import build_prompt, ollama_complete, parse_answer
+from .llm import build_prompt, parse_answer
 from ..operations import OPERATIONS
 
 
@@ -68,21 +68,41 @@ class Embedding:
         return _by_score(self.retrieve(operation, files), self.threshold)
 
 
+def _ask(model, operation, shown, prompt, run):
+    """Let the model decide from these chunks."""
+    log = []
+    text = build_prompt(OPERATIONS[operation].statement, [chunk.text() for chunk in shown], prompt)
+    decision, cited, problem = model.ask_until(text, lambda reply: parse_answer(reply, len(shown)), log, run)
+    return Answer(None if decision is None else decision == "yes", _places(shown[i] for i in cited),
+                  decision == "insufficient", None, problem, _places(shown), tuple(log))
+
+
 class RetrievalLlm:
     """The model sees only the excerpts that the embedding search returns."""
 
-    def __init__(self, model, search, prompt="neutral", temperature=0.0, complete=ollama_complete):
+    def __init__(self, model, search, prompt="neutral"):
         self.model, self.search, self.prompt = model, search, prompt
-        self.temperature, self.complete = temperature, complete
 
     def __call__(self, operation, files, run=0):
-        ranked = self.search.retrieve(operation, files)
-        prompt = build_prompt(OPERATIONS[operation].statement, [chunk.text() for chunk, _ in ranked], self.prompt)
-        for attempt in range(3):
-            # A new seed, or the same unreadable reply would come back.
-            reply = self.complete(self.model, prompt, run + 1000 * attempt, self.temperature)
-            decision, cited, problem = parse_answer(reply, len(ranked))
-            if decision:
-                break
-        return Answer({"yes": True, None: None}.get(decision, False), _places(ranked[i][0] for i in cited),
-                      decision == "insufficient", None, problem, _places(chunk for chunk, _ in ranked), reply)
+        shown = [chunk for chunk, _ in self.search.retrieve(operation, files)]
+        return _ask(self.model, operation, shown, self.prompt, run)
+
+
+class OracleLlm:
+    """Diagnosis only: the model sees the labelled places, so a wrong answer cannot come from the search."""
+
+    needs_places = True
+
+    def __init__(self, model, size=50):
+        self.model, self.size = model, size
+
+    def __call__(self, operation, files, run=0, places=()):
+        shown = {}
+        for place in places:
+            path, first, last = place["path"], place["start_line"], place["end_line"]
+            lines = files[path][1].decode().split("\n")
+            start = max(0, min((first + last) // 2 - self.size // 2, len(lines) - self.size))
+            stop = max(last, min(len(lines), start + self.size))
+            start = min(start, first - 1)
+            shown[path, start] = Chunk(path, start + 1, stop, "\n".join(lines[start:stop]))
+        return _ask(self.model, operation, list(shown.values()), "neutral", run)

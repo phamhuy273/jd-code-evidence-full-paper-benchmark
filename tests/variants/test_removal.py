@@ -3,7 +3,7 @@ import ast
 import pytest
 
 from repo_evidence.operations import locate
-from repo_evidence.variants.removal import Unresolved, changed_lines, remove
+from repo_evidence.variants.removal import Unresolved, changed_lines, follow, remove
 
 
 JAVA = {
@@ -120,3 +120,10 @@ class A {
 """
     with pytest.raises(Unresolved, match="A.java:5-5"):
         remove({"A.java": ("java", code)}, "jwt_sign")
+
+
+def test_places_are_followed_into_the_edited_file():
+    old, new = b"a\nb\nc\nd\ne\n", b"x\na\nb\nd\ne\n"
+    assert follow(old, new, 4, 5) == (4, 5)
+    assert follow(old, new, 2, 4) == (3, 4)
+    assert follow(old, new, 3, 3) == (4, 4)

@@ -1,4 +1,4 @@
-"""Every audited tool takes an operation name and a repository's files, and returns an Answer."""
+"""Every audited tool takes an operation name, a repository's files and a run number, and returns an Answer."""
 
 from typing import NamedTuple
 
@@ -16,4 +16,4 @@ class Answer(NamedTuple):
     score: float | None = None
     error: str | None = None  # Kept beside a readable decision too, such as a yes with impossible citations.
     retrieved: tuple = ()  # What the decision was based on, to separate search misses from reading mistakes.
-    raw: str | None = None
+    log: tuple = ()  # Every model reply, with its tokens and seconds.

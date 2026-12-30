@@ -100,6 +100,8 @@ def test_all_versions_are_written_with_matching_answers(case, monkeypatch):
         ("original", True), ("removed", False), ("masked", True), ("removed_n", False), ("removed_d", False),
         ("removed_nd", False), ("removed_t", False), ("removed_nt", False), ("removed_dt", False),
         ("removed_ndt", False), ("control", True), ("control_mask", True)]
+    places = [entry["questions"][0]["places"] for entry in entries[:3]]
+    assert places == [[{"path": SERVICE, "start_line": 8, "end_line": 8}]] * 2 + [[]]
     assert entries[0]["questions"][0]["cues"] == ["N", "D", "T"]
     for entry in entries:
         repo, question = root / entry["checkout"], entry["questions"][0]

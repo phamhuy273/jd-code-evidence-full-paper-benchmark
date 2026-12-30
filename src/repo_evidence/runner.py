@@ -1,5 +1,8 @@
 """Ask each tool every question about every repository version and save one record per answer."""
 
+from functools import lru_cache
+from random import Random
+
 from .corpus.manifest import check_evidence
 from .corpus.snapshots import CODE, snapshot
 
@@ -22,31 +25,54 @@ def line_overlap(evidence, citations):
     return shared / len(cited) if cited else None, shared / len(truth) if truth else None
 
 
-def records(manifest, checkout_root, tools, repeat=1, code_only=False):
+def key(record):
+    return tuple(record[name] for name in ("repository", "variant", "operation", "tool", "run"))
+
+
+def records(manifest, checkout_root, tools, repeat=1, code_only=False, seed=2027, done=()):
+    """Yield one record per answer. Each tool gets its own random order, and answers already done are skipped."""
     checkout_root = checkout_root.resolve()
-    for version in manifest["snapshots"]:
+
+    @lru_cache(maxsize=16)
+    def load(index):
+        version = manifest["snapshots"][index]
         checkout = (checkout_root / version["checkout"]).resolve()
         if not checkout.is_relative_to(checkout_root):
             raise ValueError("Snapshot checkout is outside the checkout root.")
         files = snapshot(checkout, version["commit"])
         for question in version["questions"]:
             check_evidence(question["evidence"], files)
-        if code_only:
-            files = {path: file for path, file in files.items() if file[0] in CODE}
-        for name, tool in tools.items():
-            for question in version["questions"]:
-                for run in range(repeat):
-                    answer = tool(question["operation"], files, run)
-                    precision, recall = line_overlap(question["evidence"], answer.citations)
-                    yield {
-                        "repository": version["repository"], "variant": version["variant"],
-                        "commit": version["commit"], "operation": question["operation"], "tool": name, "run": run,
-                        "expected": question["present"], "answer": answer.present, "score": answer.score,
-                        "citations": [cited._asdict() for cited in answer.citations],
-                        "abstained": answer.abstained, "cues": question.get("cues"),
-                        "retrieved": [found._asdict() for found in answer.retrieved],
-                        "citation_coverage": coverage(question["evidence"], answer.citations),
-                        "citation_precision": precision, "citation_recall": recall,
-                        "retrieval_coverage": coverage(question["evidence"], answer.retrieved),
-                        "error": answer.error, "raw": answer.raw,
-                    }
+        return {path: file for path, file in files.items() if file[0] in CODE} if code_only else files
+
+    # Find wrong evidence before a long run starts, not in the middle of it.
+    for index, version in enumerate(manifest["snapshots"]):
+        if any(question["evidence"] for question in version["questions"]):
+            load(index)
+    for name, tool in tools.items():
+        # One tool at a time, or a small machine would swap models at every question.
+        jobs = [(index, question, run) for index, version in enumerate(manifest["snapshots"])
+                for question in version["questions"] for run in range(repeat)]
+        Random(f"{seed} {name}").shuffle(jobs)
+        for index, question, run in jobs:
+            version = manifest["snapshots"][index]
+            asked = {"repository": version["repository"], "variant": version["variant"],
+                     "operation": question["operation"], "tool": name, "run": run}
+            if key(asked) in done:
+                continue
+            extra = ()
+            if getattr(tool, "needs_places", False):
+                if not question.get("places"):
+                    continue
+                extra = (question["places"],)
+            answer = tool(question["operation"], load(index), run, *extra)
+            precision, recall = line_overlap(question["evidence"], answer.citations)
+            yield {
+                **asked, "commit": version["commit"], "cues": question.get("cues"), "expected": question["present"],
+                "answer": answer.present, "abstained": answer.abstained, "score": answer.score, "error": answer.error,
+                "citations": [cited._asdict() for cited in answer.citations],
+                "retrieved": [found._asdict() for found in answer.retrieved],
+                "citation_coverage": coverage(question["evidence"], answer.citations),
+                "citation_precision": precision, "citation_recall": recall,
+                "retrieval_coverage": coverage(question["evidence"], answer.retrieved),
+                "log": list(answer.log),
+            }

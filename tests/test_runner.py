@@ -9,7 +9,14 @@ from repo_evidence.analysis.outcomes import error_rates, outcomes
 from repo_evidence.corpus.manifest import load_manifest
 from repo_evidence.runner import coverage, line_overlap, records
 from repo_evidence.tools import Citation
+from repo_evidence.tools.llm import Model
 from repo_evidence.tools.retrieval import Bm25, Embedding, RetrievalLlm
+
+
+def model(reply, temperature=0.0):
+    """A model whose replies come from reply(prompt, seed)."""
+    return Model("stub", temperature, lambda name, messages, temperature, seed: (
+        {"role": "assistant", "content": reply(messages[-1]["content"], seed)}, 10, 5))
 
 
 PATH = "src/main/java/demo/Tokens.java"
@@ -60,11 +67,11 @@ def flat(texts):
 def test_versions_of_one_repository_are_compared(study):
     manifest, root = study
 
-    def complete(model, prompt, run, temperature):
+    def reply(prompt, run):
         lines = [i for i, part in enumerate(prompt.split("// File: ")[1:], 1) if "signWith" in part]
         return json.dumps({"answer": "yes" if lines else "no", "excerpts": lines})
 
-    tools = {"embedding": Embedding(encode=flat), "llm": RetrievalLlm("stub", Embedding(encode=flat), complete=complete)}
+    tools = {"embedding": Embedding(encode=flat), "llm": RetrievalLlm(model(reply), Embedding(encode=flat))}
     rows = list(records(load_manifest(manifest), root, tools))
     assert outcomes(rows, "embedding", "edited") == {"K1": {"jwt_sign": 1}}
     assert outcomes(rows, "embedding", "edited", "correct") == {"K1": {"jwt_sign": 0}}
@@ -77,12 +84,19 @@ def test_versions_of_one_repository_are_compared(study):
 
 def test_invalid_model_reply_is_an_error_not_a_no(study):
     manifest, root = study
-    tool = RetrievalLlm("stub", Embedding(encode=flat), complete=lambda *_: "no idea")
+    tool = RetrievalLlm(model(lambda *_: "no idea"), Embedding(encode=flat))
     rows = list(records(load_manifest(manifest), root, {"llm": tool}, repeat=2))
-    assert [row["run"] for row in rows] == [0, 1, 0, 1]
-    assert all(row["answer"] is None and row["error"] and row["raw"] == "no idea" for row in rows)
+    assert sorted(row["run"] for row in rows) == [0, 0, 1, 1]
+    assert all(row["answer"] is None and row["error"] and [turn["reply"] for turn in row["log"]] == ["no idea"] * 3 for row in rows)
     assert error_rates(rows, "llm") == {"original": 1.0, "edited": 1.0}
     assert outcomes(rows, "llm", "edited", "correct") == {"K1": {"jwt_sign": 0}}
+
+
+def test_order_is_random_but_repeatable(study):
+    manifest, root = study
+    order = [[(row["variant"], row["run"]) for row in records(load_manifest(manifest), root, {"bm25": Bm25(1)}, 5, seed=seed)]
+             for seed in (1, 1, 2)]
+    assert order[0] == order[1] != order[2] and sorted(order[0]) == sorted(order[2]) and order[0] != sorted(order[0])
 
 
 def test_documents_can_be_hidden(study):
@@ -101,8 +115,17 @@ def test_command_writes_settings_and_records(study, tmp_path, monkeypatch):
     main()
     header, *rows = map(json.loads, output.read_text(encoding="utf-8").splitlines())
     assert header["settings"]["bm25_threshold"] == 0.5
-    assert [(row["variant"], row["expected"]) for row in rows] == [("original", True), ("edited", False)]
+    assert {(row["variant"], row["expected"]) for row in rows} == {("original", True), ("edited", False)}
     with pytest.raises(FileExistsError):
+        main()
+    # Cut the last answer in half, as a power failure would.
+    whole = output.read_bytes()
+    output.write_bytes(whole[:-40])
+    sys.argv.append("--resume")
+    main()
+    assert output.read_bytes() == whole
+    sys.argv[sys.argv.index("0.5")] = "0.6"
+    with pytest.raises(SystemExit):
         main()
 
 
@@ -126,17 +149,18 @@ def test_evidence_must_point_at_code(study):
 
 def test_unsupported_yes_counts_as_a_claim(study):
     manifest, root = study
-    tool = RetrievalLlm("stub", Embedding(encode=flat), complete=lambda *_: '{"answer": "yes", "excerpts": []}')
+    tool = RetrievalLlm(model(lambda *_: '{"answer": "yes", "excerpts": []}'), Embedding(encode=flat))
     rows = list(records(load_manifest(manifest), root, {"llm": tool}))
     assert outcomes(rows, "llm", "edited") == {"K1": {"jwt_sign": 1}}
     assert outcomes(rows, "llm", "original", "cited") == {"K1": {"jwt_sign": 0}}
-    assert rows[0]["retrieval_coverage"] == 1 and rows[0]["citation_coverage"] == 0
+    original = next(row for row in rows if row["variant"] == "original")
+    assert original["retrieval_coverage"] == 1 and original["citation_coverage"] == 0
 
 
 def test_runs_are_averaged(study):
     manifest, root = study
-    tool = RetrievalLlm("stub", Embedding(encode=flat),
-                        complete=lambda model, prompt, run, t: json.dumps({"answer": "yes" if run == 0 else "no", "excerpts": []}))
+    tool = RetrievalLlm(model(lambda prompt, run: json.dumps({"answer": "no" if run else "yes", "excerpts": []})),
+                        Embedding(encode=flat))
     rows = list(records(load_manifest(manifest), root, {"llm": tool}, repeat=2))
     assert outcomes(rows, "llm", "edited") == {"K1": {"jwt_sign": 0.5}}
 
@@ -152,11 +176,11 @@ def test_unreadable_replies_are_asked_again_and_abstaining_is_not_a_claim(study)
     manifest, root = study
     replies = []
 
-    def complete(model, prompt, run, temperature):
+    def reply(prompt, run):
         replies.append(run)
         return "hm" if len(replies) < 3 else '{"answer": "insufficient", "excerpts": []}'
 
-    rows = list(records(load_manifest(manifest), root, {"llm": RetrievalLlm("stub", Embedding(encode=flat), complete=complete)}))
+    rows = list(records(load_manifest(manifest), root, {"llm": RetrievalLlm(model(reply), Embedding(encode=flat))}))
     assert replies == [0, 1000, 2000, 0]
     assert all(row["answer"] is False and row["abstained"] and row["error"] is None for row in rows)
 

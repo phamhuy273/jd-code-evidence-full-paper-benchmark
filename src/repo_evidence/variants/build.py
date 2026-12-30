@@ -14,7 +14,7 @@ import tarfile
 from .control import control_edits
 from .edits import apply, carry
 from .masking import CUES, DOCUMENTS, NAMES, TRACES, mask, rename_map, unrelated_mask
-from .removal import Unresolved, changed_lines, remove
+from .removal import Unresolved, changed_lines, follow, remove
 from .traces import count_cues, library_places, remove_traces
 from ..corpus.manifest import check_evidence
 from ..corpus.snapshots import CODE, is_generated, is_test, snapshot
@@ -171,14 +171,22 @@ def build(case, root):
     everything, report["left_out"] = _all_files(repo, case["commit"])
     # A switch can only be measured where the repository has that kind of cue.
     cues = [kind for kind in (NAMES, DOCUMENTS, TRACES) if report["versions"]["removed"]["cues"][kind]]
+    # Where the evidence was, so that a model can be shown the right place in both versions.
+    before, after = versions["original"][0], versions["removed"][0]
+    former = []
+    for place in case["evidence"]:
+        path = place["path"]
+        first, last = follow(before[path][1], after[path][1], place["start_line"], place["end_line"])
+        former.append({"path": path, "start_line": first, "end_line": last})
     entries = []
     for variant, (files, evidence, paths) in versions.items():
         full = {paths.get(path, path): (files[paths[path]][1] if path in paths else raw, executable)
                 for path, (raw, executable) in everything.items()}
         commit = _write(variants / variant, full)
+        places = evidence if variant == "original" else former if variant == "removed" else []
         entries.append({"repository": name, "variant": variant, "checkout": f"06-variants/{folder}/{variant}",
                         "commit": commit, "questions": [{"operation": operation, "present": bool(evidence),
-                                                         "evidence": evidence, "cues": cues}]})
+                                                         "evidence": evidence, "cues": cues, "places": places}]})
     commits = {entry["variant"]: entry["commit"] for entry in entries}
     patches.mkdir(parents=True)
     for variant in versions:

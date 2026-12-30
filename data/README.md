@@ -55,7 +55,7 @@ N là tên và chú thích. D là tài liệu. T là thư viện khai báo, cấ
 
 ## Manifest
 
-`checkout` tính từ `data/`. `cues` là các dấu hiệu kho vốn có, do lệnh tạo phiên bản ghi, có thể bỏ trống. `present` phải khớp với việc có hay không có `evidence`. Số dòng bắt đầu từ 1.
+`checkout` tính từ `data/`. `cues` là các dấu hiệu kho vốn có, `places` là chỗ đưa cho `oracle:` xem. Hai trường này do lệnh tạo phiên bản ghi, có thể bỏ trống. `present` phải khớp với việc có hay không có `evidence`. Số dòng bắt đầu từ 1.
 
 ```json
 {"snapshots": [{

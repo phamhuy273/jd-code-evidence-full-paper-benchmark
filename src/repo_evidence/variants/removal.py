@@ -150,6 +150,18 @@ def remove(files, operation, manual=()):
     return edited
 
 
+def follow(before, after, first, last):
+    """Return the lines of the edited file that stand where lines first..last stood."""
+    old, new = before.split(b"\n"), after.split(b"\n")
+    kept = []
+    for kind, a, b, c, d in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        low, high = max(a, first - 1), min(b, last)
+        if low < high:
+            kept += [c + low - a, c + high - a] if kind == "equal" else [c, d]
+    start = min(min(kept), len(new) - 1)
+    return start + 1, max(start + 1, max(kept))
+
+
 def changed_lines(before, after):
     """Map each edited path to the set of original line numbers that no longer exist as they were."""
     changed = {}

@@ -25,10 +25,19 @@ python -m pytest -q
 | 8. Phân tích | Hàm trong `repo_evidence.analysis` | `results/analysis/` |
 
 ```console
-python -m repo_evidence data/07-manifests/dev.json --tool embedding --tool llm:TEN_MODEL --repeat 3 --temperature 0.7 --output results/dev/run-001.jsonl
+python -m repo_evidence data/07-manifests/dev.json --tool neutral:TEN_MODEL --tool lines:TEN_MODEL --repeat 3 --temperature 0.7 --output results/dev/run-001.jsonl
 ```
 
-`--prompt neutral` hỏi bình thường. `--prompt strict` nhắc thêm rằng tên và import chưa phải bằng chứng. Nhiệt độ 0 thường cho các lần chạy gần giống nhau.
+| `--tool` | Cách trả lời |
+| --- | --- |
+| `bm25`, `embedding` | Có đoạn nào vượt ngưỡng hay không |
+| `neutral:MODEL` | A. LLM đọc 5 đoạn tìm được, hỏi bình thường |
+| `strict:MODEL` | B. Như A, nhắc thêm rằng tên và import chưa phải bằng chứng |
+| `lines:MODEL` | C. Như A, rồi với mỗi đoạn được trích, che mọi tên do kho tự đặt và hỏi dòng nào thực hiện. Không có dòng nào thì chưa đủ bằng chứng |
+| `agent:MODEL` | LLM tự liệt kê, tìm và đọc tệp trong kho, không có quyền nào khác |
+| `oracle:MODEL` | Chỉ để chẩn đoán. LLM được đưa thẳng đoạn đã gán nhãn, trên bản `original` và `removed` |
+
+Thứ tự câu hỏi được trộn theo `--seed`. Khi bị ngắt, chạy lại đúng lệnh đó và thêm `--resume`. Nhiệt độ 0 thường cho các lần chạy gần giống nhau. Mỗi câu trả lời thô được lưu kèm số token và thời gian.
 
 Các đoạn mã được chia lại trong mỗi lần chạy. Vector được lưu trong `data/08-cache/`, nên đoạn không đổi giữa các phiên bản chỉ phải tính một lần.
 
@@ -39,13 +48,14 @@ Các đoạn mã được chia lại trong mỗi lần chạy. Vector được l
 | `operations/` | Sáu thao tác và bộ tìm vị trí của chúng trong Java, Python |
 | `corpus/` | Thu thập, tải kho, đọc commit, đọc phiếu nhãn, kiểm tra manifest |
 | `variants/` | Gỡ thao tác, che dấu hiệu, tạo bản đối chứng |
-| `tools/` | Các công cụ được đo: BM25, vector, LLM đọc đoạn tìm được |
+| `tools/` | Các công cụ được đo: BM25, vector, LLM đọc đoạn tìm được, agent đọc kho |
 | `analysis/` | Kết quả theo kho, khoảng tin cậy, kiểm định, Kappa |
 
 `tests/` chia theo cùng cấu trúc và tự tạo dữ liệu mẫu, không dùng dữ liệu nghiên cứu.
 
 ## Chưa có
 
-- Agent tự đọc cả kho. Vị trí dự kiến là `src/repo_evidence/tools/agent.py`.
+- Nối phần đối sánh của web đang chạy.
+- Chưa chạy thử `agent:` và `lines:` với model thật.
 
 Xem thêm [cách nhận diện sáu thao tác](docs/operations.md) và [nguồn mã](docs/provenance.md).
