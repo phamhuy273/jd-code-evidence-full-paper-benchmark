@@ -1,7 +1,7 @@
 __pycache__/
 *.egg-info/
 .pytest_cache/
-.venv/
+.venv*/
 .env
 
 # Folders are shared, their contents stay on this computer until release.
