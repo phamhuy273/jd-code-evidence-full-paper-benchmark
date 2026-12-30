@@ -1,0 +1,14 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+.env
+
+# Folders are shared, their contents stay on this computer until release.
+/data/**
+!/data/**/
+!/data/README.md
+!/data/**/.gitkeep
+/results/**
+!/results/**/
+!/results/**/.gitkeep
